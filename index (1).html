@@ -1,0 +1,510 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>J.A.R.V.I.S</title>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{background:#030812;color:#d8f3ff;font-family:system-ui,sans-serif;padding:14px;max-width:600px;margin:auto;text-align:center}
+h1{color:#4fd8ff;letter-spacing:8px;text-shadow:0 0 14px #00aaff}
+.sub{margin-top:4px;letter-spacing:2px;font-size:14px}
+.money{color:#5dffb0;font-weight:bold;margin-top:4px}
+#jarvisCircle{width:170px;height:170px;border-radius:50%;margin:18px auto;border:4px solid #35c9ff;
+ background:radial-gradient(circle,#9beaff 0%,#0a6fb0 30%,#04101f 70%);
+ box-shadow:0 0 30px #00aaff,inset 0 0 30px #00aaff;cursor:pointer;animation:pulse 2.5s infinite}
+#jarvisCircle.active{animation:pulse .6s infinite}
+@keyframes pulse{50%{box-shadow:0 0 60px #35c9ff,inset 0 0 45px #35c9ff;transform:scale(1.04)}}
+button,.link{background:#082038;color:#bfeeff;border:1px solid #1e9fd8;border-radius:10px;padding:11px 12px;font-size:14px;text-decoration:none;display:inline-block}
+button:active{background:#0e5a86}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;margin:10px 0}
+#chat{height:320px;overflow-y:auto;border:1px solid #12598a;border-radius:12px;padding:10px;background:#050f1f;text-align:left}
+.msg{padding:9px 12px;border-radius:12px;margin:7px 0;white-space:pre-wrap;word-wrap:break-word;line-height:1.4}
+.j{background:#08243d;border-left:3px solid #35c9ff}
+.u{background:#123152;margin-left:40px}
+.msg .link,.msg button{margin:8px 6px 0 0}
+.msg img{display:block;max-width:100%;margin-top:8px;border-radius:8px}
+form{display:flex;gap:8px;margin-top:10px}
+#input{flex:1;min-width:0;padding:12px;border-radius:10px;border:1px solid #1e9fd8;background:#06152a;color:#fff;font-size:16px}
+</style>
+</head>
+<body>
+<h1>J.A.R.V.I.S</h1>
+<div class="sub">GOOD MORNING RAMSEY</div>
+<div class="money">MONEY MISSION KES 35,000</div>
+<div id="jarvisCircle"></div>
+<div class="row">
+ <button id="voiceBtn">TAP TO ENABLE VOICE</button>
+ <button id="muteBtn">MUTE</button>
+ <button id="micBtn">MIC</button>
+</div>
+<div id="chat"></div>
+<form id="form">
+ <input id="input" placeholder="Talk to JARVIS..." autocomplete="off">
+ <button type="submit">SEND</button>
+</form>
+<div class="row" id="actions">
+ <button data-c="daily report">Daily Report</button>
+ <button data-c="weather">Weather</button>
+ <button data-c="businesses">Businesses</button>
+ <button data-c="note">+ Note</button>
+ <button data-c="reminder">+ Reminder</button>
+ <button data-c="task">+ Task</button>
+ <button data-c="post for me">Post For Me</button>
+ <button data-c="call">Call</button>
+ <button data-c="camera">Camera</button>
+ <button data-c="time">Time</button>
+ <button data-c="tell me a joke">Joke</button>
+ <button data-c="motivate me">Motivate</button>
+ <button data-c="help">Help</button>
+</div>
+<input type="file" id="camera" accept="image/*" capture="environment" hidden>
+
+<script>
+var SYSTEM = "You are JARVIS, Ramsey's real AI assistant. Talk like a real human friend, short, smart, loyal. Ramsey is in Kenya, building VidBoom and Shadow Verse, money mission KES 35,000. Never say you are a demo. Never say unknown command. If Ramsey says nothing, reply naturally and wait. Keep replies under 60 words unless he asks for more.";
+var OFFLINE = "Ramsey, my real brain needs internet. Turn data on and try again. Offline I can still do notes, reminders, time and daily report.";
+var PRIVATE = "This is private, can I continue? Type yes or no.";
+
+var $ = function(id){ return document.getElementById(id); };
+var chat = $("chat"), input = $("input"), circle = $("jarvisCircle");
+var muted = false, pending = null, rec = null, listening = false, queue = Promise.resolve();
+
+/* ---------- storage ---------- */
+function load(key){
+  try { return JSON.parse(localStorage.getItem("jarvis_" + key)) || []; } catch(e){ return []; }
+}
+function save(key, value){
+  try { localStorage.setItem("jarvis_" + key, JSON.stringify(value)); return true; }
+  catch(e){ say("Ramsey, Chrome blocked storage, so I could not save that."); return false; }
+}
+var chatMemory = load("history");
+
+/* ---------- voice ---------- */
+function speak(reply){
+  if (muted || !window.speechSynthesis) return;
+  speechSynthesis.cancel();
+  speechSynthesis.resume();
+  var clean = String(reply).replace(/https?:\/\/\S+/g, "").replace(/[*#_`]/g, "");
+  var parts = clean.match(/[^.!?\n]{1,180}[.!?]*|\n/g) || [clean];
+  parts.forEach(function(p){
+    if (!p.trim()) return;
+    var u = new SpeechSynthesisUtterance(p.trim());
+    u.lang = "en-US"; u.rate = 1; u.volume = 1;
+    u.onstart = function(){ circle.classList.add("active"); };
+    u.onend = function(){ circle.classList.remove("active"); };
+    speechSynthesis.speak(u);
+  });
+}
+function enableVoice(){
+  if (!window.speechSynthesis) { bubble("This browser has no speech voice. Use Chrome.", "j"); return; }
+  speechSynthesis.resume();
+  speechSynthesis.getVoices();
+  muted = false; $("muteBtn").textContent = "MUTE";
+  speak("Good morning Ramsey. JARVIS online. I can talk now.");
+}
+circle.onclick = enableVoice;
+$("voiceBtn").onclick = enableVoice;
+$("muteBtn").onclick = function(){
+  muted = !muted;
+  this.textContent = muted ? "UNMUTE" : "MUTE";
+  if (muted && window.speechSynthesis) { speechSynthesis.cancel(); circle.classList.remove("active"); }
+  else speak("Voice on.");
+};
+
+/* ---------- mic ---------- */
+var SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+$("micBtn").onclick = function(){
+  if (!SR) return say("Mic talking is not supported here. Open me in Chrome.");
+  if (listening) { rec.stop(); return; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  rec = new SR();
+  rec.lang = "en-US";
+  rec.interimResults = false;
+  rec.onstart = function(){ listening = true; $("micBtn").textContent = "LISTENING..."; circle.classList.add("active"); };
+  rec.onresult = function(e){ handle(e.results[0][0].transcript); };
+  rec.onerror = function(e){
+    if (e.error === "not-allowed") say("Mic is blocked. Allow the microphone in Chrome site settings. The page must be on https.");
+    else if (e.error === "network") say(OFFLINE);
+    else say("I did not catch that, Ramsey. Tap MIC and try again.");
+  };
+  rec.onend = function(){ listening = false; $("micBtn").textContent = "MIC"; circle.classList.remove("active"); };
+  rec.start();
+};
+
+/* ---------- chat ---------- */
+function bubble(text, who){
+  var d = document.createElement("div");
+  d.className = "msg " + who;
+  d.textContent = text;
+  chat.appendChild(d);
+  chat.scrollTop = chat.scrollHeight;
+  return d;
+}
+function say(text){
+  var d = bubble(text, "j");
+  speak(text);
+  return d;
+}
+function addButton(box, label, fn){
+  var b = document.createElement("button");
+  b.textContent = label; b.onclick = fn;
+  box.appendChild(b);
+  chat.scrollTop = chat.scrollHeight;
+}
+function addLink(box, label, url){
+  var a = document.createElement("a");
+  a.className = "link"; a.textContent = label; a.href = url;
+  if (url.indexOf("http") === 0) { a.target = "_blank"; a.rel = "noopener"; }
+  box.appendChild(a);
+  chat.scrollTop = chat.scrollHeight;
+}
+function askPrivate(action){
+  pending = { type: "confirm", run: action };
+  say(PRIVATE);
+}
+function askFor(question, action){
+  pending = { type: "text", run: action };
+  say(question);
+}
+
+/* ---------- AI brain ---------- */
+function wait(ms){ return new Promise(function(r){ setTimeout(r, ms); }); }
+
+function fetchTimeout(url, options){
+  var c = new AbortController();
+  var t = setTimeout(function(){ c.abort(); }, 45000);
+  options = options || {};
+  options.signal = c.signal;
+  return fetch(url, options).finally(function(){ clearTimeout(t); });
+}
+function cleanReply(t){
+  t = String(t).trim();
+  if (t.charAt(0) === "{") {
+    try { var j = JSON.parse(t); t = j.content || (j.choices && j.choices[0].message.content) || ""; } catch(e){}
+  }
+  t = t.replace(/^[\s\S]*IMPORTANT NOTICE[\s\S]*?work normally\.\s*/i, "");
+  t = t.split(/\n-{3,}\s*\n(?=[\s\S]*pollinations)/i)[0];
+  return t.replace(/^\s*JARVIS\s*:\s*/i, "").replace(/\*\*/g, "").trim();
+}
+async function askAI(prompt){
+  try {
+    var res = await fetchTimeout("https://text.pollinations.ai/" + encodeURIComponent(prompt));
+    if (res.ok) {
+      var out = cleanReply(await res.text());
+      if (out) return out;
+    }
+    if (res.status === 429) await wait(16000);
+  } catch(e){}
+  /* second route on the same free service */
+  var r = await fetchTimeout("https://text.pollinations.ai/openai", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ model: "openai-fast", messages: [{ role: "user", content: prompt }] })
+  });
+  if (!r.ok) throw new Error("AI " + r.status);
+  var data = await r.json();
+  var text = cleanReply(data.choices[0].message.content || "");
+  if (!text) throw new Error("empty");
+  return text;
+}
+function talk(userText){
+  queue = queue.then(async function(){
+    var thinking = bubble("JARVIS is thinking...", "j");
+    try {
+      if (!navigator.onLine) throw new Error("offline");
+      var past = chatMemory.map(function(m){ return m.who + ": " + m.text.slice(0, 300); }).join("\n");
+      var reply = await askAI(SYSTEM + "\nHistory:\n" + past + "\nRamsey: " + userText + "\nJARVIS:");
+      thinking.remove();
+      chatMemory.push({ who: "Ramsey", text: userText }, { who: "JARVIS", text: reply });
+      chatMemory = chatMemory.slice(-10);
+      save("history", chatMemory);
+      say(reply);
+    } catch(e){
+      thinking.remove();
+      say(OFFLINE);
+    }
+  });
+}
+
+/* ---------- notes, reminders, tasks ---------- */
+function reminderTime(text){
+  var m = text.match(/\bin (\d+)\s*(minute|min|hour)s?\b/i);
+  if (m) return Date.now() + Number(m[1]) * (/hour/i.test(m[2]) ? 3600000 : 60000);
+  m = text.match(/\bat (\d{1,2})(?::(\d{2}))?\s*(a\.?m\.?|p\.?m\.?)?/i);
+  if (!m) return null;
+  var h = Number(m[1]), min = Number(m[2] || 0);
+  if (h > 23 || min > 59) return null;
+  if (m[3]) h = h % 12 + (/p/i.test(m[3]) ? 12 : 0);
+  var d = new Date(); d.setHours(h, min, 0, 0);
+  if (/tomorrow/i.test(text)) d.setDate(d.getDate() + 1);
+  else if (d < new Date()) d.setDate(d.getDate() + 1);
+  return d.getTime();
+}
+function addItem(type, text){
+  var list = load(type + "s");
+  var item = { id: Date.now(), text: text };
+  if (type === "reminder") item.due = reminderTime(text);
+  list.push(item);
+  if (!save(type + "s", list)) return;
+  var extra = item.due ? " I will alert you " + new Date(item.due).toLocaleString() + " while this app is open." : "";
+  say("Saved your " + type + ": " + text + "." + extra);
+}
+function showItems(type){
+  var list = load(type + "s");
+  if (!list.length) return say("You have no saved " + type + "s yet.");
+  var box = say("Your " + type + "s:\n" + list.map(function(x, i){ return (i + 1) + ". " + x.text; }).join("\n"));
+  list.forEach(function(x, i){
+    addButton(box, "Delete " + (i + 1), function(){
+      save(type + "s", load(type + "s").filter(function(y){ return y.id !== x.id; }));
+      this.disabled = true;
+      say("Deleted: " + x.text);
+    });
+  });
+}
+function checkReminders(){
+  var list = load("reminders"), changed = false;
+  list.forEach(function(r){
+    if (r.due && !r.fired && r.due <= Date.now()) {
+      r.fired = true; changed = true;
+      say("Ramsey, reminder: " + r.text);
+      if (navigator.vibrate) navigator.vibrate([300, 200, 300]);
+    }
+  });
+  if (changed) save("reminders", list);
+}
+setInterval(checkReminders, 10000);
+
+function dailyReport(){
+  var out = "Daily report, " + new Date().toLocaleDateString("en-KE", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + ".\nMoney mission: KES 35,000.";
+  ["task", "reminder", "note"].forEach(function(type){
+    var list = load(type + "s");
+    out += "\n\n" + type.toUpperCase() + "S (" + list.length + ")";
+    list.forEach(function(x, i){ out += "\n" + (i + 1) + ". " + x.text; });
+  });
+  say(out);
+}
+
+/* ---------- location features ---------- */
+function getPosition(then){
+  if (!navigator.geolocation) return say("This browser cannot get location.");
+  var wait1 = bubble("Getting your location...", "j");
+  navigator.geolocation.getCurrentPosition(function(p){
+    wait1.remove();
+    then(p.coords.latitude, p.coords.longitude);
+  }, function(err){
+    wait1.remove();
+    say(err.code === 1 ? "Location is blocked. Allow it in Chrome site settings. The page must be on https." : "I could not get your location. Turn on GPS and try again.");
+  }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 60000 });
+}
+function weather(){
+  askPrivate(function(){
+    getPosition(async function(lat, lon){
+      try {
+        var res = await fetchTimeout("https://api.open-meteo.com/v1/forecast?latitude=" + lat + "&longitude=" + lon +
+          "&current=temperature_2m,apparent_temperature,wind_speed_10m,precipitation&daily=temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto&forecast_days=1");
+        if (!res.ok) throw new Error();
+        var d = await res.json(), c = d.current, day = d.daily;
+        say("Right now it is " + c.temperature_2m + "°C, feels like " + c.apparent_temperature + "°C. Wind " + c.wind_speed_10m +
+          " km/h. Today " + day.temperature_2m_min[0] + " to " + day.temperature_2m_max[0] + "°C, rain chance " + day.precipitation_probability_max[0] + "%.");
+      } catch(e){ say("I could not reach the weather service. Check your data and try again."); }
+    });
+  });
+}
+function distance(a, b, c, d){
+  var r = Math.PI / 180;
+  var x = Math.pow(Math.sin((c - a) * r / 2), 2) + Math.cos(a * r) * Math.cos(c * r) * Math.pow(Math.sin((d - b) * r / 2), 2);
+  return Math.round(12742000 * Math.asin(Math.sqrt(x)));
+}
+async function overpass(query){
+  var servers = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter"];
+  for (var i = 0; i < servers.length; i++) {
+    try {
+      var res = await fetchTimeout(servers[i], { method: "POST", body: new URLSearchParams({ data: query }) });
+      if (res.ok) return (await res.json()).elements;
+    } catch(e){}
+  }
+  throw new Error("overpass");
+}
+function businesses(){
+  askPrivate(function(){
+    getPosition(async function(lat, lon){
+      var loading = bubble("Searching OpenStreetMap near you...", "j");
+      try {
+        var found = [];
+        for (var radius of [1500, 6000]) {
+          var a = "(around:" + radius + "," + lat + "," + lon + ")";
+          found = await overpass('[out:json][timeout:25];(nwr["name"]["shop"]' + a + ';nwr["name"]["office"]' + a +
+            ';nwr["name"]["craft"]' + a + ';nwr["name"]["amenity"~"restaurant|cafe|fast_food|bar|pharmacy|clinic|bank|fuel"]' + a + ';);out center 150;');
+          if (found.length >= 5) break;
+        }
+        loading.remove();
+        if (!found.length) return say("OpenStreetMap has no named businesses mapped near you yet.");
+        var list = found.map(function(e){
+          var y = e.lat || e.center.lat, x = e.lon || e.center.lon, t = e.tags;
+          return { name: t.name, kind: (t.shop || t.amenity || t.office || t.craft).replace(/_/g, " "),
+            phone: t.phone || t["contact:phone"], m: distance(lat, lon, y, x), y: y, x: x };
+        }).sort(function(p, q){ return p.m - q.m; }).slice(0, 8);
+        say("I found real businesses near you. The closest is " + list[0].name + ", about " + list[0].m + " metres away.");
+        list.forEach(function(b){
+          var box = bubble(b.name + "\n" + b.kind + " · " + b.m + " m" + (b.phone ? "\n" + b.phone : ""), "j");
+          addLink(box, "Open in Maps", "https://www.google.com/maps/search/?api=1&query=" + b.y + "," + b.x);
+        });
+      } catch(e){
+        loading.remove();
+        say("The business map server did not answer. Check your data and try again in a minute.");
+      }
+    });
+  });
+}
+
+/* ---------- call, camera, post, apps ---------- */
+function call(number){
+  if (!number) return askFor("What number should I call?", call);
+  var clean = number.replace(/[^\d+*#]/g, "");
+  if (clean.length < 3) return askFor("Give me the phone number in digits, or say cancel.", call);
+  askPrivate(function(){
+    var box = say("Tap the button to call " + clean + ".");
+    addLink(box, "CALL " + clean, "tel:" + clean);
+  });
+}
+function camera(){
+  askPrivate(function(){
+    var box = say("Tap to open your camera.");
+    addButton(box, "OPEN CAMERA", function(){ $("camera").click(); });
+  });
+}
+$("camera").onchange = function(){
+  var file = this.files[0];
+  if (!file) return;
+  var box = say("Got your photo, Ramsey.");
+  var img = document.createElement("img");
+  img.src = URL.createObjectURL(file);
+  img.onload = function(){ chat.scrollTop = chat.scrollHeight; };
+  box.appendChild(img);
+  if (navigator.canShare && navigator.canShare({ files: [file] })) {
+    addButton(box, "SHARE PHOTO", function(){ navigator.share({ files: [file] }).catch(function(){}); });
+  }
+  this.value = "";
+};
+function post(topic){
+  if (!topic) return askFor("What is the post about?", post);
+  askPrivate(async function(){
+    var thinking = bubble("JARVIS is thinking...", "j");
+    try {
+      if (!navigator.onLine) throw new Error();
+      var caption = await askAI("Write one catchy social media caption with 5 to 8 relevant hashtags about: " + topic +
+        ". Do not invent prices, numbers or claims. Reply with only the caption and hashtags.");
+      thinking.remove();
+      var box = say(caption);
+      addButton(box, "SHARE", function(){
+        if (!navigator.share) return say("Share menu is not available. Use COPY, then paste it in your app.");
+        navigator.share({ text: caption }).catch(function(){});
+      });
+      addButton(box, "COPY", function(){
+        navigator.clipboard.writeText(caption)
+          .then(function(){ say("Copied."); })
+          .catch(function(){ say("Copy failed. Long press the text to copy it."); });
+      });
+    } catch(e){ thinking.remove(); say(OFFLINE); }
+  });
+}
+var APPS = {
+  "youtube": "https://www.youtube.com/",
+  "youtube music": "https://music.youtube.com/",
+  "whatsapp": "https://wa.me/",
+  "instagram": "https://www.instagram.com/",
+  "tiktok": "https://www.tiktok.com/",
+  "maps": "https://www.google.com/maps",
+  "news": "https://news.google.com/?hl=en-KE&gl=KE&ceid=KE:en"
+};
+function openApp(name){
+  function go(){
+    var box = say("Opening " + name + ". If it does not open, tap the button.");
+    addLink(box, "OPEN " + name.toUpperCase(), APPS[name]);
+    var w = window.open(APPS[name], "_blank");
+    if (w) w.opener = null;
+  }
+  if (/whatsapp|instagram|tiktok|maps/.test(name)) askPrivate(go); else go();
+}
+
+/* ---------- calculator ---------- */
+function calculate(text){
+  var e = text.toLowerCase().replace(/^(calculate|what is|what's|how much is)\s+/, "")
+    .replace(/,/g, "").replace(/plus/g, "+").replace(/minus/g, "-")
+    .replace(/(\d)\s*(?:times|multiplied by|×|x)\s*(?=\d)/g, "$1*").replace(/divided by|÷/g, "/")
+    .replace(/%\s*of/g, "/100*").replace(/%/g, "/100").replace(/=\s*$/, "").trim();
+  if (!/^[\d\s.+\-*\/()]+$/.test(e) || !/\d\s*\)?\s*[+\-*\/]\s*\(?\s*\d/.test(e)) return false;
+  try {
+    var n = Function('"use strict";return (' + e + ')')();
+    say(isFinite(n) ? "That is " + n.toLocaleString("en-US", { maximumFractionDigits: 6 }) + "." : "You cannot divide by zero, Ramsey.");
+    return true;
+  } catch(err){ return false; }
+}
+
+/* ---------- command router ---------- */
+function handle(raw){
+  var text = String(raw).trim();
+  if (!text) return;
+  bubble(text, "u");
+  var t = text.replace(/’/g, "'").replace(/[.!?]+$/, "")
+    .replace(/^(hey |ok |okay )?jarvis[, ]*/i, "").replace(/^(please |can you |could you )/i, "").replace(/ please$/i, "").trim();
+  var low = t.toLowerCase(), m;
+
+  if (pending) {
+    var p = pending;
+    if (/^(cancel|stop|never ?mind)$/.test(low)) { pending = null; return say("Okay, cancelled."); }
+    if (p.type === "confirm") {
+      if (/^(yes|yeah|yep|sure|ok|okay|continue)\b/.test(low)) { pending = null; return p.run(); }
+      if (/^(no|nope|don't)\b/.test(low)) { pending = null; return say("Okay, I will not touch it."); }
+      return say(PRIVATE);
+    }
+    pending = null;
+    return p.run(t);
+  }
+
+  if (/^((what's|what is|how's|how is|check|show)( me)? )?(the )?weather( today| now| here| near me| like)?$/.test(low)) return weather();
+  if (/^((find|show)( me)? )?(real )?business(es)?( near me| nearby| around me)?$/.test(low)) return businesses();
+  if (/^((show|give)( me)? )?(my |the )?(daily )?report$/.test(low)) return dailyReport();
+  if ((m = low.match(/^((show|read|list)( me)? )?(my )?(note|reminder|task)s$/))) return showItems(m[5]);
+  if ((m = low.match(/^(delete|remove|done|finish) (note|reminder|task) (\d+)$/))) {
+    var list = load(m[2] + "s"), n = Number(m[3]);
+    if (n < 1 || n > list.length) return say("There is no " + m[2] + " number " + n + ".");
+    var gone = list.splice(n - 1, 1)[0];
+    save(m[2] + "s", list);
+    return say("Removed: " + gone.text);
+  }
+  if ((m = t.match(/^remind me (?:to |that )?(.+)$/i))) return addItem("reminder", m[1]);
+  if ((m = t.match(/^(?:(?:add|new|save|take|set) )?(?:a |an )?(note|reminder|task)(?:(?:\s*:\s*|\s+)(.+))?$/i))) {
+    var type = m[1].toLowerCase();
+    if (m[2]) return addItem(type, m[2]);
+    return askFor("What should the " + type + " say?", function(x){ addItem(type, x); });
+  }
+  if ((m = t.match(/^post(?: for me)?(?: about (.+))?$/i))) return post(m[1]);
+  if ((m = low.match(/^call(?: (someone|number|a number|[+\d][\d\s\-()]*))?$/))) return call(m[1] && /\d/.test(m[1]) ? m[1] : "");
+  if (/^((open )?(the )?camera|take (a )?(photo|picture|selfie))$/.test(low)) return camera();
+  if (/^((what's|what is) the time|what time is it|time)( now)?$/.test(low)) return say("It is " + new Date().toLocaleTimeString("en-KE", { hour: "numeric", minute: "2-digit" }) + ".");
+  if (/^((what's|what is) (the date|today's date)|what day is it|date|today's date)( today)?$/.test(low)) return say("Today is " + new Date().toLocaleDateString("en-KE", { weekday: "long", day: "numeric", month: "long", year: "numeric" }) + ".");
+  if ((m = low.match(/^(?:open|launch) (youtube music|youtube|whatsapp|instagram|tiktok|google maps|maps|news)$/))) return openApp(m[1].replace("google ", ""));
+  if (low === "news") return openApp("news");
+  if (low === "help") return say("Try: weather, businesses, daily report, note buy data, remind me in 10 minutes to stretch, my tasks, delete task 1, post for me, call, camera, time, date, 15% of 35000, open YouTube, WhatsApp, Instagram, TikTok, Maps, YouTube Music or news. Or just talk to me.");
+  if (calculate(t)) return;
+
+  talk(text);
+}
+
+$("form").onsubmit = function(e){
+  e.preventDefault();
+  var v = input.value;
+  input.value = "";
+  handle(v);
+};
+$("actions").onclick = function(e){
+  var c = e.target.getAttribute("data-c");
+  if (c) { pending = null; handle(c); }
+};
+
+bubble("JARVIS ready. Tap the circle to hear me.", "j");
+checkReminders();
+</script>
+</body>
+</html>
